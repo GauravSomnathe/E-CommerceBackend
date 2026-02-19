@@ -28,7 +28,7 @@ exports.getWishlist = asyncHandler(async (req, res) => {
  * ----------------------------------------------------
  */
 exports.addToWishlist = asyncHandler(async (req, res) => {
-  const { productId } = req.body;
+  const { productId } = req.params;
 
   const product = await Product.findById(productId);
   if (!product) {
@@ -45,7 +45,7 @@ exports.addToWishlist = asyncHandler(async (req, res) => {
   }
 
   // prevent duplicate entry
-  if (wishlist.products.includes(productId)) {
+  if (wishlist.products.some((p) => p.toString() === productId)) {
     return res.status(400).json({ message: "Product already in wishlist" });
   }
 
@@ -65,7 +65,7 @@ exports.addToWishlist = asyncHandler(async (req, res) => {
  * ----------------------------------------------------
  */
 exports.removeFromWishlist = asyncHandler(async (req, res) => {
-  const { productId } = req.body;
+  const { productId } = req.params;
 
   const wishlist = await Wishlist.findOne({ user: req.user.id });
 
@@ -83,4 +83,25 @@ exports.removeFromWishlist = asyncHandler(async (req, res) => {
     message: "Removed from wishlist",
     wishlist,
   });
+});
+
+/**
+ * ----------------------------------------------------
+ *  CLEAR WISHLIST
+ * ----------------------------------------------------
+ */
+exports.clearWishlist = asyncHandler(async (req, res) => {
+  let wishlist = await Wishlist.findOne({ user: req.user.id });
+
+  if (!wishlist) {
+    // Create an empty wishlist for consistency
+    wishlist = new Wishlist({ user: req.user.id, products: [] });
+    await wishlist.save();
+    return res.status(200).json({ message: "Wishlist cleared", wishlist });
+  }
+
+  wishlist.products = [];
+  await wishlist.save();
+
+  res.status(200).json({ message: "Wishlist cleared", wishlist });
 });

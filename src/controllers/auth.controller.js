@@ -1,139 +1,112 @@
 const User = require("../models/user.model");
 const asyncHandler = require("../middlewares/asyncHandler");
-const bcrypt = require("bcryptjs");
-const generateTokens = require("../utils/generateTokens");
 const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
+const sendEmail = require("../utils/email");
+const generateTokens = require("../utils/generateTokens");
 
-/**
- * @desc Register user
- * @route POST /api/auth/register
- */
+// REGISTER
 exports.register = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
 
-  if (!name || !email || !password)
-    return res.status(400).json({ message: "All fields are required" });
+  let user = await User.findOne({ email });
+  if (user) {
+    return res.status(400).json({ success: false, message: "User already exists" });
+  }
 
-  const existingUser = await User.findOne({ email });
-  if (existingUser)
-    return res.status(400).json({ message: "Email already registered" });
+  const hashed = await bcrypt.hash(password, 10);
 
-  const hashedPassword = await bcrypt.hash(password, 10);
-
-  const user = await User.create({
+  user = await User.create({
     name,
     email,
-    password: hashedPassword,
+    password: hashed,
   });
 
-  const { accessToken, refreshToken } = generateTokens(user);
+  const tokens = generateTokens(user._id);
 
-  // Set cookies
-  res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: false,
-    sameSite: "lax",
-  });
-
-  res.status(201).json({
-    message: "Registration successful",
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-    },
-    accessToken,
-  });
+  res.status(201).json({ success: true, user, ...tokens });
 });
 
-/**
- * @desc Login user
- * @route POST /api/auth/login
- */
+// LOGIN
 exports.login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
-  const user = await User.findOne({ email });
-  if (!user)
-    return res.status(400).json({ message: "Invalid email or password" });
+  const user = await User.findOne({ email }).select("+password");
+  if (!user) return res.status(400).json({ success: false, message: "Invalid email or password" });
 
   const isMatch = await bcrypt.compare(password, user.password);
-  if (!isMatch)
-    return res.status(400).json({ message: "Invalid email or password" });
+  if (!isMatch) return res.status(400).json({ success: false, message: "Invalid email or password" });
 
-  const { accessToken, refreshToken } = generateTokens(user);
+  const tokens = generateTokens(user._id);
 
-  res.cookie("refreshToken", refreshToken, {
-    httpOnly: true,
-    secure: false,
-    sameSite: "lax",
-  });
-
-  res.status(200).json({
-    message: "Login successful",
-    accessToken,
-    user: {
-      id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    }
-  });
+  res.status(200).json({ success: true, user, ...tokens });
 });
 
-
-/**
- * @desc Refresh Token
- * @route GET /api/auth/refresh
- */
-exports.refreshToken = asyncHandler(async (req, res) => {
-  const token = req.cookies.refreshToken;
-
-  if (!token)
-    return res.status(401).json({ message: "No refresh token provided" });
-
-  jwt.verify(token, process.env.JWT_REFRESH_SECRET, async (err, decoded) => {
-    if (err)
-      return res.status(403).json({ message: "Invalid refresh token" });
-
-    const user = await User.findById(decoded.id);
-    if (!user)
-      return res.status(404).json({ message: "User not found" });
-
-    const { accessToken, refreshToken } = generateTokens(user);
-
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "lax",
-    });
-
-    return res.status(200).json({
-      accessToken,
-    });
-  });
-});
-
-
-/**
- * @desc Logout user
- * @route POST /api/auth/logout
- */
+// LOGOUT
 exports.logout = asyncHandler(async (req, res) => {
-  res.clearCookie("refreshToken");
-  res.status(200).json({ message: "Logout successful" });
+  res.status(200).json({ success: true, message: "Logged out successfully" });
 });
 
-
-/**
- * @desc Get logged-in user profile
- * @route GET /api/auth/me
- */
+// GET PROFILE
 exports.getProfile = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id).select("-password");
+  const user = await User.findById(req.user._id).select("-password");
+  res.status(200).json({ success: true, user });
+});
 
-  if (!user)
-    return res.status(404).json({ message: "User not found" });
+// UPDATE PROFILE
+exports.updateProfile = asyncHandler(async (req, res) => {
+  const { name, email } = req.body;
 
-  res.status(200).json(user);
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { name, email },
+    { new: true }
+  );
+
+  res.status(200).json({ success: true, user });
+});
+
+// UPDATE PASSWORD
+exports.updatePassword = asyncHandler(async (req, res) => {
+  const { oldPassword, newPassword } = req.body;
+
+  const user = await User.findById(req.user._id).select("+password");
+
+  const isMatch = await bcrypt.compare(oldPassword, user.password);
+  if (!isMatch) return res.status(400).json({ success: false, message: "Incorrect old password" });
+
+  user.password = await bcrypt.hash(newPassword, 10);
+  await user.save();
+
+  res.status(200).json({ success: true, message: "Password updated" });
+});
+
+// FORGOT PASSWORD (SEND LINK)
+exports.forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  const user = await User.findOne({ email });
+  if (!user) return res.status(400).json({ success: false, message: "No user found" });
+
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "15m" });
+
+  const resetUrl = `${process.env.CLIENT_URL}/reset-password/${token}`;
+
+  await sendEmail(email, "Password Reset", `Reset your password: ${resetUrl}`);
+
+  res.status(200).json({ success: true, message: "Reset email sent" });
+});
+
+// RESET PASSWORD
+exports.resetPassword = asyncHandler(async (req, res) => {
+  const { token } = req.params;
+  const { password } = req.body;
+
+  const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+  const hashed = await bcrypt.hash(password, 10);
+
+  await User.findByIdAndUpdate(decoded.id, { password: hashed });
+
+  res.status(200).json({ success: true, message: "Password updated" });
 });

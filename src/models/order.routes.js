@@ -1,40 +1,6 @@
-const router = require("express").Router();
+// This file was incorrectly placed under models. Do not use it.
+// Use routes from server/src/routes/order.routes.js instead.
 
-const auth = require("../middlewares/auth.middleware");
-const {
-  createOrder,
-  getOrderById,
-  getUserOrders,
-  cancelOrder,
-  updateOrderStatus,
-  getAllOrders,
-} = require("../controllers/order.controller");
+console.warn("Warning: server/src/models/order.routes.js is deprecated and should not be imported.");
 
-// ===========================
-// ORDER ROUTES (User Protected)
-// ===========================
-
-// Create a new order from cart
-router.post("/", auth, createOrder);
-
-// Get a single order by ID
-router.get("/:id", auth, getOrderById);
-
-// Get all orders of logged-in user
-router.get("/", auth, getUserOrders);
-
-// Cancel an order (only if status is 'Pending')
-router.put("/:id/cancel", auth, cancelOrder);
-
-// ===========================
-// ADMIN ROUTES (Restricted)
-// ===========================
-
-// Get all orders (Admin)
-router.get("/admin/all", auth, updateOrderStatus, getAllOrders);
-
-// Update order status (Admin)
-// Ex: Pending → Shipped → Delivered
-router.put("/admin/:id/status", auth, updateOrderStatus);
-
-module.exports = router;
+module.exports = {};
